@@ -266,4 +266,23 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const touch = e.touches[0];
+  mouseX = touch.clientX - rect.left;
+  mouseY = touch.clientY - rect.top;
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  if (gameState === STATE.MENU || gameState === STATE.GAME_OVER) {
+    startGame();
+    return;
+  }
+  if (gameState === STATE.PLAYING && shooter) {
+    shooter.shoot();
+  }
+}, { passive: false });
+
 requestAnimationFrame(gameLoop);
