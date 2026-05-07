@@ -1,9 +1,17 @@
 import { CANVAS_WIDTH, CANVAS_HEIGHT, STATE } from './constants.js';
+import { Grid } from './grid.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 
 let gameState = STATE.MENU;
+let grid = null;
+
+function startGame() {
+  grid = new Grid();
+  grid.generateInitialRows(5);
+  gameState = STATE.PLAYING;
+}
 
 function update(dt) {
   // placeholder
@@ -22,6 +30,13 @@ function draw() {
     ctx.fillStyle = '#aaaaaa';
     ctx.fillText('Click to Play', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 20);
   }
+
+  if (gameState === STATE.PLAYING && grid) {
+    const bubbles = grid.getAllBubbles();
+    for (const bubble of bubbles) {
+      bubble.draw(ctx);
+    }
+  }
 }
 
 let lastTime = 0;
@@ -35,7 +50,7 @@ function gameLoop(timestamp) {
 
 canvas.addEventListener('click', () => {
   if (gameState === STATE.MENU) {
-    gameState = STATE.PLAYING;
+    startGame();
   }
 });
 
