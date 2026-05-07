@@ -23,6 +23,8 @@ let mouseY = CANVAS_HEIGHT / 2;
 
 // Particles for pop effects
 let particles = [];
+// Animated falling bubbles (visual only)
+let fallingBubbles = [];
 
 function getActiveColors() {
   const colorSet = new Set();
@@ -43,21 +45,51 @@ function startGame() {
   combo = 0;
   lastAdvanceTime = performance.now();
   particles = [];
+  fallingBubbles = [];
   gameState = STATE.PLAYING;
 }
 
 function spawnParticles(x, y, color) {
-  for (let i = 0; i < 6; i++) {
-    const angle = (Math.PI * 2 / 6) * i + Math.random() * 0.5;
+  // More particles with varied sizes for juicier feel
+  const count = 8 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 / count) * i + Math.random() * 0.5;
+    const speed = 1.5 + Math.random() * 3.5;
     particles.push({
       x, y,
-      vx: Math.cos(angle) * (2 + Math.random() * 2),
-      vy: Math.sin(angle) * (2 + Math.random() * 2),
-      radius: 3 + Math.random() * 3,
-      color: color.fill,
-      life: 1.0,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 1, // slight upward bias
+      radius: 2 + Math.random() * 4,
+      color: Math.random() > 0.3 ? color.fill : color.light,
+      life: 0.8 + Math.random() * 0.4,
     });
   }
+  // Spawn a ring burst
+  for (let i = 0; i < 12; i++) {
+    const angle = (Math.PI * 2 / 12) * i;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * 5,
+      vy: Math.sin(angle) * 5,
+      radius: 1.5,
+      color: 'rgba(255,255,255,0.8)',
+      life: 0.3,
+    });
+  }
+}
+
+function spawnFallingBubble(bubble) {
+  fallingBubbles.push({
+    x: bubble.x,
+    y: bubble.y,
+    vx: (Math.random() - 0.5) * 3,
+    vy: -2 + Math.random() * -2,
+    radius: BUBBLE_RADIUS,
+    color: bubble.color,
+    alpha: 1,
+    rotation: 0,
+    rotSpeed: (Math.random() - 0.5) * 0.2,
+  });
 }
 
 function handleShotLanded() {
@@ -69,20 +101,44 @@ function handleShotLanded() {
   const matches = grid.findMatches(gridCoords.row, gridCoords.col);
 
   if (matches.length >= MIN_MATCH) {
-    // Pop matched bubbles
+    // Pop matched bubbles with staggered effect
     for (const m of matches) {
       spawnParticles(m.bubble.x, m.bubble.y, m.bubble.color);
       grid.removeBubble(m.row, m.col);
     }
-    score += matches.length * 10 * (combo + 1);
+
+    const points = matches.length * 10 * (combo + 1);
+    score += points;
     combo++;
 
-    // Find and drop floating bubbles
+    // Screen shake proportional to match size
+    renderer.triggerShake(Math.min(matches.length * 2, 10));
+
+    // Floating score text
+    const avgX = matches.reduce((sum, m) => sum + m.bubble.x, 0) / matches.length;
+    const avgY = matches.reduce((sum, m) => sum + m.bubble.y, 0) / matches.length;
+    renderer.addFloatingText(avgX, avgY, `+${points}`, '#ffd700');
+
+    if (combo > 1) {
+      renderer.addFloatingText(avgX, avgY - 20, `x${combo} COMBO!`, '#ff7eb3');
+    }
+
+    // Find and drop floating bubbles with fall animation
     const floating = grid.findFloatingBubbles();
     for (const f of floating) {
+      spawnFallingBubble(f.bubble);
       spawnParticles(f.bubble.x, f.bubble.y, f.bubble.color);
       grid.removeBubble(f.row, f.col);
       score += 20 * (combo + 1);
+    }
+
+    if (floating.length > 0) {
+      renderer.triggerShake(Math.min(floating.length * 3, 12));
+      renderer.addFloatingText(
+        CANVAS_WIDTH / 2, DANGER_Y - 20,
+        `+${floating.length * 20 * (combo + 1)} DROP BONUS`,
+        '#7ee8fa'
+      );
     }
   } else {
     combo = 0;
@@ -105,7 +161,6 @@ function checkGameOver() {
 }
 
 function advanceRows() {
-  // Shift all existing bubbles down one row
   for (let row = grid.cells.length - 1; row >= 0; row--) {
     grid.ensureRow(row + 1);
     for (let col = 0; col < grid.cells[row].length; col++) {
@@ -127,10 +182,9 @@ function advanceRows() {
     }
   }
 
-  // Place new row at top (row 0)
   const activeColors = getActiveColors();
   const colors = activeColors.length > 0 ? activeColors : [0, 1, 2, 3, 4, 5];
-  const maxColNew = 15; // row 0 is even
+  const maxColNew = 15;
   for (let col = 0; col < maxColNew; col++) {
     const colorIndex = colors[Math.floor(Math.random() * colors.length)];
     grid.placeBubble(0, col, colorIndex);
@@ -140,6 +194,9 @@ function advanceRows() {
 }
 
 function update(dt, timestamp) {
+  // Always update renderer (for screen shake, floating texts, menu animations)
+  renderer.update(dt);
+
   if (gameState !== STATE.PLAYING) return;
 
   // Advance rows on timer
@@ -155,13 +212,11 @@ function update(dt, timestamp) {
   if (shooter.shotBubble) {
     shooter.updateShot();
 
-    // Check ceiling collision
     if (collidesWithCeiling(shooter.shotBubble.y)) {
       handleShotLanded();
       return;
     }
 
-    // Check collision with grid bubbles
     const hit = findCollision(
       shooter.shotBubble.x,
       shooter.shotBubble.y,
@@ -173,15 +228,29 @@ function update(dt, timestamp) {
     }
   }
 
-  // Update particles
+  // Update particles with smooth easing
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.x += p.vx;
     p.y += p.vy;
-    p.vy += 0.15; // gravity
-    p.life -= 0.03;
+    p.vy += 0.12;
+    p.vx *= 0.98; // air resistance
+    p.life -= 0.025;
     if (p.life <= 0) {
       particles.splice(i, 1);
+    }
+  }
+
+  // Update falling bubbles
+  for (let i = fallingBubbles.length - 1; i >= 0; i--) {
+    const fb = fallingBubbles[i];
+    fb.x += fb.vx;
+    fb.y += fb.vy;
+    fb.vy += 0.35; // gravity
+    fb.alpha -= 0.015;
+    fb.rotation += fb.rotSpeed;
+    if (fb.alpha <= 0 || fb.y > CANVAS_HEIGHT + 50) {
+      fallingBubbles.splice(i, 1);
     }
   }
 }
@@ -191,6 +260,7 @@ function draw() {
 
   if (gameState === STATE.MENU) {
     renderer.drawMenu();
+    renderer.endFrame();
     return;
   }
 
@@ -207,15 +277,38 @@ function draw() {
 
   renderer.drawScore(score, combo);
 
-  // Draw particles
-  for (const p of particles) {
-    ctx.globalAlpha = p.life;
-    ctx.fillStyle = p.color;
+  // Draw falling bubbles
+  for (const fb of fallingBubbles) {
+    ctx.save();
+    ctx.globalAlpha = fb.alpha;
+    ctx.translate(fb.x, fb.y);
+    ctx.rotate(fb.rotation);
+
+    const gradient = ctx.createRadialGradient(
+      -fb.radius * 0.3, -fb.radius * 0.3, fb.radius * 0.1,
+      0, 0, fb.radius
+    );
+    gradient.addColorStop(0, fb.color.light);
+    gradient.addColorStop(1, fb.color.fill);
     ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius * p.life, 0, Math.PI * 2);
+    ctx.arc(0, 0, fb.radius * fb.alpha, 0, Math.PI * 2);
+    ctx.fillStyle = gradient;
     ctx.fill();
+    ctx.restore();
   }
-  ctx.globalAlpha = 1;
+
+  // Draw particles with glow
+  for (const p of particles) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(p.life, 1);
+    ctx.fillStyle = p.color;
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, Math.max(0.5, p.radius * p.life), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   if (gameState === STATE.GAME_OVER) {
     renderer.drawGameOver(score);
@@ -224,6 +317,8 @@ function draw() {
   if (gameState === STATE.PAUSED) {
     renderer.drawPaused();
   }
+
+  renderer.endFrame();
 }
 
 let lastTime = 0;

@@ -6,8 +6,8 @@ export const COLS = Math.floor(CANVAS_WIDTH / BUBBLE_DIAMETER); // 15
 export const ROW_HEIGHT = BUBBLE_DIAMETER * 0.866; // sqrt(3)/2 for hex packing
 export const SHOOTER_Y = CANVAS_HEIGHT - 60;
 export const DANGER_Y = CANVAS_HEIGHT * 0.8;
-export const BALL_SPEED = 12;
-export const ADVANCE_INTERVAL = 15000; // 15 seconds in ms
+export const BALL_SPEED = 18;
+export const ADVANCE_INTERVAL = 10000; // 10 seconds in ms
 export const MIN_MATCH = 2;
 
 export const COLORS = [
