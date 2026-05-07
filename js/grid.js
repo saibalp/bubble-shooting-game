@@ -93,4 +93,91 @@ export class Grid {
     }
     return -1;
   }
+
+  // Get 6 neighbor coords for a given cell
+  getNeighbors(row, col) {
+    const isOddRow = row % 2 === 1;
+    const offsets = isOddRow
+      ? [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]]
+      : [[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]];
+
+    return offsets
+      .map(([dr, dc]) => ({ row: row + dr, col: col + dc }))
+      .filter(({ row: r, col: c }) => {
+        if (r < 0 || r >= this.cells.length) return false;
+        if (c < 0 || c >= this.cells[r].length) return false;
+        return true;
+      });
+  }
+
+  // Flood-fill to find all connected same-color bubbles from (row, col)
+  findMatches(row, col) {
+    const bubble = this.getBubble(row, col);
+    if (!bubble) return [];
+
+    const colorIndex = bubble.colorIndex;
+    const visited = new Set();
+    const matched = [];
+    const queue = [{ row, col }];
+
+    while (queue.length > 0) {
+      const { row: r, col: c } = queue.shift();
+      const key = `${r},${c}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+
+      const b = this.getBubble(r, c);
+      if (!b || b.colorIndex !== colorIndex) continue;
+
+      matched.push({ row: r, col: c, bubble: b });
+
+      const neighbors = this.getNeighbors(r, c);
+      for (const n of neighbors) {
+        const nKey = `${n.row},${n.col}`;
+        if (!visited.has(nKey)) {
+          queue.push(n);
+        }
+      }
+    }
+
+    return matched;
+  }
+
+  // BFS from top row to find all connected bubbles
+  // Returns array of bubbles NOT connected to ceiling (floating)
+  findFloatingBubbles() {
+    const connected = new Set();
+    const queue = [];
+
+    if (this.cells.length === 0) return [];
+    for (let col = 0; col < this.cells[0].length; col++) {
+      if (this.cells[0][col]) {
+        queue.push({ row: 0, col });
+        connected.add(`0,${col}`);
+      }
+    }
+
+    while (queue.length > 0) {
+      const { row, col } = queue.shift();
+      const neighbors = this.getNeighbors(row, col);
+      for (const n of neighbors) {
+        const key = `${n.row},${n.col}`;
+        if (!connected.has(key) && this.getBubble(n.row, n.col)) {
+          connected.add(key);
+          queue.push(n);
+        }
+      }
+    }
+
+    const floating = [];
+    for (let row = 0; row < this.cells.length; row++) {
+      for (let col = 0; col < this.cells[row].length; col++) {
+        const key = `${row},${col}`;
+        if (this.cells[row][col] && !connected.has(key)) {
+          floating.push({ row, col, bubble: this.cells[row][col] });
+        }
+      }
+    }
+    return floating;
+  }
 }
